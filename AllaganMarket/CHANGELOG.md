@@ -8,6 +8,11 @@ Instead the changelog reader and automation surrounding plugin PRs will add the 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.html).
 
+## [1.4.0.2042] - 2026-12-21
+
+### Fixed
+- Retainer list overlay headers were clipped after switching to auto-fit columns: they are now drawn as table headers so their width counts, and cells get a little more horizontal padding.
+
 ## [1.4.0.2041] - 2026-12-21
 
 ### Changed

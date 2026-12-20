@@ -209,6 +209,8 @@ public class RetainerListOverlayWindow : OverlayWindow
             var interval = this.updatePeriodSetting.CurrentValue(this.configuration);
             var retainersToCheck = false;
 
+            // Columns auto-fit; a little extra horizontal cell padding keeps them from running together.
+            using (ImRaii.PushStyle(ImGuiStyleVar.CellPadding, new Vector2(8, ImGui.GetStyle().CellPadding.Y)))
             using (ImRaii.Table("RetainerList", 6, ImGuiTableFlags.SizingFixedFit))
             {
                 ImGui.TableSetupColumn(this.localization.Get("Overlay.Name"), ImGuiTableColumnFlags.WidthFixed);
@@ -219,17 +221,17 @@ public class RetainerListOverlayWindow : OverlayWindow
                 ImGui.TableSetupColumn("自动上架", ImGuiTableColumnFlags.WidthFixed);
                 ImGui.TableNextRow(ImGuiTableRowFlags.Headers);
                 ImGui.TableNextColumn();
-                ImGui.Text(this.localization.Get("Overlay.Name"));
+                ImGui.TableHeader(this.localization.Get("Overlay.Name"));
                 ImGui.TableNextColumn();
-                ImGui.Text(this.localization.Get("Overlay.Selling"));
+                ImGui.TableHeader(this.localization.Get("Overlay.Selling"));
                 ImGui.TableNextColumn();
-                ImGui.Text(this.localization.Get("Overlay.Undercut"));
+                ImGui.TableHeader(this.localization.Get("Overlay.Undercut"));
                 ImGui.TableNextColumn();
-                ImGui.Text(this.localization.Get("Overlay.StalePricing"));
+                ImGui.TableHeader(this.localization.Get("Overlay.StalePricing"));
                 ImGui.TableNextColumn();
-                ImGui.Text(this.localization.Get("Overlay.AutoUndercut"));
+                ImGui.TableHeader(this.localization.Get("Overlay.AutoUndercut"));
                 ImGui.TableNextColumn();
-                ImGui.Text("自动上架");
+                ImGui.TableHeader("自动上架");
                 if (ImGui.IsItemHovered())
                 {
                     ImGui.SetTooltip("勾选后，执行自动化流程时会在压价之后按该雇员的销售模板补齐上架。\n点击右侧按钮编辑模板。");
