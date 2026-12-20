@@ -8,6 +8,11 @@ Instead the changelog reader and automation surrounding plugin PRs will add the 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.html).
 
+## [1.4.0.2043] - 2026-12-21
+
+### Fixed
+- "Item has been switched, AM does not know about this." was logged every time a retainer was opened (so once per retainer during the automation flow). The last list/reprice/retract event was never cleared, so every later refresh of the sell list replayed it - including opening the next retainer, which wrote the previous retainer's listing into the current retainer's slot and saved that wrong item into its snapshot. The event is now consumed once applied and cleared when a retainer is opened or closed. Retainers whose snapshot was already polluted log the message one last time on their next visit, then correct themselves.
+
 ## [1.4.0.2042] - 2026-12-21
 
 ### Fixed

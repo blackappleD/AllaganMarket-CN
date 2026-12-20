@@ -325,20 +325,26 @@ public class RetainerMarketService(
                 }
             }
 
-            switch (this.MarketListEvent.EventType)
+            // Consume the event. Left in place, every later refresh of the sell
+            // list (including opening the next retainer) replayed it and wrote
+            // the old listing into the current retainer's slot.
+            var marketListEvent = this.MarketListEvent;
+            this.MarketListEvent = null;
+
+            switch (marketListEvent.EventType)
             {
                 case RetainerMarketListEventType.Added:
-                    this.OnItemAdded?.Invoke(this.MarketListEvent);
+                    this.OnItemAdded?.Invoke(marketListEvent);
                     break;
                 case RetainerMarketListEventType.Removed:
-                    this.OnItemRemoved?.Invoke(this.MarketListEvent);
+                    this.OnItemRemoved?.Invoke(marketListEvent);
                     break;
                 case RetainerMarketListEventType.Updated:
-                    this.OnItemUpdated?.Invoke(this.MarketListEvent);
+                    this.OnItemUpdated?.Invoke(marketListEvent);
                     break;
             }
 
-            this.OnUpdated?.Invoke(this.MarketListEvent.EventType);
+            this.OnUpdated?.Invoke(marketListEvent.EventType);
         }
     }
 
@@ -388,6 +394,7 @@ public class RetainerMarketService(
             this.initialLoadingDone = false;
             this.InBadState = false;
             this.retainerId = this.RetainerService.RetainerId;
+            this.MarketListEvent = null;
             this.PluginLog.Verbose("Retainer window opened. Loading initial items");
             this.LoadInitialItems(null);
             this.OnOpened?.Invoke();
@@ -420,6 +427,7 @@ public class RetainerMarketService(
 
             this.InBadState = false;
             this.retainerId = this.RetainerService.RetainerId;
+            this.MarketListEvent = null;
             this.PluginLog.Verbose("Retainer sell list opened. Loading items");
             this.LoadInitialItems(currentOrder);
             this.initialLoadingDone = true;
@@ -439,6 +447,7 @@ public class RetainerMarketService(
         {
             this.InBadState = false;
             this.retainerId = 0;
+            this.MarketListEvent = null;
             this.SaleItems = new SaleItem?[20];
             this.OnClosed?.Invoke();
             this.OnUpdated?.Invoke(RetainerMarketListEventType.Initial);
