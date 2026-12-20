@@ -109,7 +109,7 @@ public class RetainerListOverlayWindow : OverlayWindow
 
         this.SizeConstraints = new WindowSizeConstraints()
         {
-            MaximumSize = new Vector2(520, 800) * ImGui.GetIO().FontGlobalScale,
+            MaximumSize = new Vector2(640, 800) * ImGui.GetIO().FontGlobalScale,
         };
 
         if (collapsed && ImGuiService.DrawIconButton(this.font, FontAwesomeIcon.ChevronRight, ref currentCursorPosX))
@@ -211,12 +211,12 @@ public class RetainerListOverlayWindow : OverlayWindow
 
             using (ImRaii.Table("RetainerList", 6, ImGuiTableFlags.SizingFixedFit))
             {
-                ImGui.TableSetupColumn(this.localization.Get("Overlay.Name"), ImGuiTableColumnFlags.WidthFixed, 100 * ImGui.GetIO().FontGlobalScale);
-                ImGui.TableSetupColumn(this.localization.Get("Overlay.Selling"), ImGuiTableColumnFlags.WidthFixed, 50 * ImGui.GetIO().FontGlobalScale);
-                ImGui.TableSetupColumn(this.localization.Get("Overlay.Undercut"), ImGuiTableColumnFlags.WidthFixed, 70 * ImGui.GetIO().FontGlobalScale);
-                ImGui.TableSetupColumn(this.localization.Get("Overlay.LastUpdate"), ImGuiTableColumnFlags.WidthFixed, 130 * ImGui.GetIO().FontGlobalScale);
-                ImGui.TableSetupColumn(this.localization.Get("Overlay.AutoUndercut"), ImGuiTableColumnFlags.WidthFixed, 90 * ImGui.GetIO().FontGlobalScale);
-                ImGui.TableSetupColumn("自动上架", ImGuiTableColumnFlags.WidthFixed, 90 * ImGui.GetIO().FontGlobalScale);
+                ImGui.TableSetupColumn(this.localization.Get("Overlay.Name"), ImGuiTableColumnFlags.WidthFixed);
+                ImGui.TableSetupColumn(this.localization.Get("Overlay.Selling"), ImGuiTableColumnFlags.WidthFixed);
+                ImGui.TableSetupColumn(this.localization.Get("Overlay.Undercut"), ImGuiTableColumnFlags.WidthFixed);
+                ImGui.TableSetupColumn(this.localization.Get("Overlay.LastUpdate"), ImGuiTableColumnFlags.WidthFixed);
+                ImGui.TableSetupColumn(this.localization.Get("Overlay.AutoUndercut"), ImGuiTableColumnFlags.WidthFixed);
+                ImGui.TableSetupColumn("自动上架", ImGuiTableColumnFlags.WidthFixed);
                 ImGui.TableNextRow(ImGuiTableRowFlags.Headers);
                 ImGui.TableNextColumn();
                 ImGui.Text(this.localization.Get("Overlay.Name"));

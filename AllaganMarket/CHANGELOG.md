@@ -8,6 +8,11 @@ Instead the changelog reader and automation surrounding plugin PRs will add the 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.html).
 
+## [1.4.0.2041] - 2026-12-21
+
+### Changed
+- The retainer list overlay columns now fit their content instead of using fixed widths, so the new "自动上架" column (checkbox and 模板 button) is no longer cut off.
+
 ## [1.4.0.2040] - 2026-12-21
 
 ### Added
