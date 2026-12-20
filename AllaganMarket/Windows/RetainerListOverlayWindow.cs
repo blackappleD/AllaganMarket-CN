@@ -209,13 +209,14 @@ public class RetainerListOverlayWindow : OverlayWindow
             var interval = this.updatePeriodSetting.CurrentValue(this.configuration);
             var retainersToCheck = false;
 
-            using (ImRaii.Table("RetainerList", 5, ImGuiTableFlags.SizingFixedFit))
+            using (ImRaii.Table("RetainerList", 6, ImGuiTableFlags.SizingFixedFit))
             {
                 ImGui.TableSetupColumn(this.localization.Get("Overlay.Name"), ImGuiTableColumnFlags.WidthFixed, 100 * ImGui.GetIO().FontGlobalScale);
                 ImGui.TableSetupColumn(this.localization.Get("Overlay.Selling"), ImGuiTableColumnFlags.WidthFixed, 50 * ImGui.GetIO().FontGlobalScale);
                 ImGui.TableSetupColumn(this.localization.Get("Overlay.Undercut"), ImGuiTableColumnFlags.WidthFixed, 70 * ImGui.GetIO().FontGlobalScale);
                 ImGui.TableSetupColumn(this.localization.Get("Overlay.LastUpdate"), ImGuiTableColumnFlags.WidthFixed, 130 * ImGui.GetIO().FontGlobalScale);
                 ImGui.TableSetupColumn(this.localization.Get("Overlay.AutoUndercut"), ImGuiTableColumnFlags.WidthFixed, 90 * ImGui.GetIO().FontGlobalScale);
+                ImGui.TableSetupColumn("自动上架", ImGuiTableColumnFlags.WidthFixed, 90 * ImGui.GetIO().FontGlobalScale);
                 ImGui.TableNextRow(ImGuiTableRowFlags.Headers);
                 ImGui.TableNextColumn();
                 ImGui.Text(this.localization.Get("Overlay.Name"));
@@ -227,6 +228,13 @@ public class RetainerListOverlayWindow : OverlayWindow
                 ImGui.Text(this.localization.Get("Overlay.StalePricing"));
                 ImGui.TableNextColumn();
                 ImGui.Text(this.localization.Get("Overlay.AutoUndercut"));
+                ImGui.TableNextColumn();
+                ImGui.Text("自动上架");
+                if (ImGui.IsItemHovered())
+                {
+                    ImGui.SetTooltip("勾选后，执行自动化流程时会在压价之后按该雇员的销售模板补齐上架。\n点击右侧按钮编辑模板。");
+                }
+
                 foreach (var retainer in retainers)
                 {
                     var isUnderCut = false;
@@ -290,6 +298,28 @@ public class RetainerListOverlayWindow : OverlayWindow
                         this.characterMonitorService.Characters[retainer.CharacterId] = retainer;
                         this.configuration.Characters[retainer.CharacterId] = retainer;
                         this.configuration.IsDirty = true;
+                    }
+
+                    ImGui.TableNextColumn();
+                    var template = this.configuration.GetRetainerSaleTemplate(retainer.CharacterId);
+                    var templateRows = template?.Items.Count(row => row.ItemId != 0) ?? 0;
+                    var autoListing = template?.AutoListing ?? false;
+                    if (ImGui.Checkbox($"##auto-listing-{retainer.CharacterId}", ref autoListing))
+                    {
+                        template ??= this.configuration.GetOrCreateRetainerSaleTemplate(retainer.CharacterId);
+                        template.AutoListing = autoListing;
+                        this.configuration.IsDirty = true;
+                    }
+
+                    if (ImGui.IsItemHovered())
+                    {
+                        ImGui.SetTooltip(templateRows == 0 ? "该雇员的销售模板为空。" : $"销售模板共 {templateRows} 组。");
+                    }
+
+                    ImGui.SameLine();
+                    if (ImGui.SmallButton($"模板##edit-template-{retainer.CharacterId}"))
+                    {
+                        this.MediatorService.Publish(new OpenRetainerSaleTemplateMessage(retainer.CharacterId));
                     }
                 }
             }

@@ -31,6 +31,7 @@ public class Configuration : IPluginConfiguration, IConfigurable<int?>, IConfigu
     private Dictionary<uint, UndercutComparison> undercutComparisonSettings = [];
     private Dictionary<ulong, uint> gil = [];
     private Dictionary<ulong, MannequinConfiguration> mannequinConfigurations = [];
+    private Dictionary<ulong, RetainerSaleTemplate> retainerSaleTemplates = [];
     private Dictionary<string, int> integerSettings = [];
     private Dictionary<string, bool> booleanSettings = [];
     private Dictionary<string, Enum> enumSettings = [];
@@ -87,6 +88,12 @@ public class Configuration : IPluginConfiguration, IConfigurable<int?>, IConfigu
     {
         get => this.mannequinConfigurations;
         set => this.mannequinConfigurations = value;
+    }
+
+    public Dictionary<ulong, RetainerSaleTemplate> RetainerSaleTemplates
+    {
+        get => this.retainerSaleTemplates;
+        set => this.retainerSaleTemplates = value ?? [];
     }
 
     public Dictionary<string, int> IntegerSettings
@@ -229,6 +236,23 @@ public class Configuration : IPluginConfiguration, IConfigurable<int?>, IConfigu
         {
             this.IsDirty = true;
         }
+    }
+
+    public RetainerSaleTemplate? GetRetainerSaleTemplate(ulong retainerId)
+    {
+        return this.retainerSaleTemplates.GetValueOrDefault(retainerId);
+    }
+
+    public RetainerSaleTemplate GetOrCreateRetainerSaleTemplate(ulong retainerId)
+    {
+        if (!this.retainerSaleTemplates.TryGetValue(retainerId, out var template))
+        {
+            template = new RetainerSaleTemplate { RetainerId = retainerId };
+            this.retainerSaleTemplates[retainerId] = template;
+            this.IsDirty = true;
+        }
+
+        return template;
     }
 
     public UndercutComparison? GetUndercutComparison(uint itemId)

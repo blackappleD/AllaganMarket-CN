@@ -199,6 +199,7 @@ public class AllaganMarketPlugin : HostedPlugin
         containerBuilder.RegisterType<RetainerSellListOverlayWindow>().As<Window>().AsSelf().SingleInstance();
         containerBuilder.RegisterType<RetainerSellOverlayWindow>().As<Window>().AsSelf().SingleInstance();
         containerBuilder.RegisterType<MannequinRestockWindow>().As<Window>().AsSelf().SingleInstance();
+        containerBuilder.RegisterType<RetainerSaleTemplateWindow>().As<Window>().AsSelf().SingleInstance();
 
         containerBuilder.Register(c => c.Resolve<IDataManager>().GameData).SingleInstance();
 

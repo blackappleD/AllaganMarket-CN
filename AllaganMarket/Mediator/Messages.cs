@@ -24,5 +24,7 @@ public record SaleFilterRefreshedMessage() : MessageBase;
 
 public record ConfigurationModifiedMessage() : MessageBase;
 
+public record OpenRetainerSaleTemplateMessage(ulong RetainerId) : MessageBase;
+
 #pragma warning restore SA1402
 #pragma warning restore SA1649

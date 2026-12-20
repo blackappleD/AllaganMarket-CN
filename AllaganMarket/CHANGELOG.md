@@ -8,6 +8,13 @@ Instead the changelog reader and automation surrounding plugin PRs will add the 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.html).
 
+## [1.4.0.2040] - 2026-12-21
+
+### Added
+- Batch listing has a "单组数量" (quantity per listing) field. 0 keeps the old whole-stack behaviour; any other value lists that many units per group, taking them from the smallest inventory stack that holds enough. If the game lists a different quantity than requested, the run stops instead of listing whole stacks again.
+- Per-retainer sale templates ("雇员销售模板" window). Each row is one listing: any marketable item (picked from all items, not only what is in the bags or on retainers), HQ flag and quantity per listing. "增加一组" duplicates a row below it. Open it from the "模板" button in the retainer list overlay's new "自动上架" column, or from "编辑模板" in the sell list overlay.
+- Automatic listing: retainers with "自动上架" ticked are topped up to their template when the automation flow runs (▶ button or IPC), after their repricing. Listings already on the market with the same item, quality and quantity count towards the template, so only missing groups are listed. Items must be in the player inventory; missing items or items without a price are skipped. The sell list overlay also has a "按模板上架" button to run a template by hand.
+
 ## [1.4.0.2039] - 2026-10-29
 
 ### Fixed

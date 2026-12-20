@@ -5,11 +5,11 @@
 | 名称 | 类型 | 说明 |
 | --- | --- | --- |
 | `AllaganMarket.ApiVersion` | `Func<int>` | 接口版本，当前为 `1` |
-| `AllaganMarket.AutoUndercut.Start` | `Func<bool>` | 对勾选了"自动压价"的雇员执行压价，等同于点击悬浮窗里的 ▶ 按钮 |
-| `AllaganMarket.AutoUndercut.StartForRetainers` | `Func<ulong[], bool>` | 只对给定雇员 ID（当前角色名下）执行压价，不看勾选框 |
+| `AllaganMarket.AutoUndercut.Start` | `Func<bool>` | 对勾选了"自动压价"或"自动上架"的雇员执行自动化流程（先压价、再按销售模板补齐上架），等同于点击悬浮窗里的 ▶ 按钮 |
+| `AllaganMarket.AutoUndercut.StartForRetainers` | `Func<ulong[], bool>` | 只对给定雇员 ID（当前角色名下）执行压价，不看"自动压价"勾选框；其中勾选了"自动上架"的雇员压价后还会按模板上架 |
 | `AllaganMarket.AutoUndercut.Cancel` | `Action` | 取消正在进行的压价 |
 | `AllaganMarket.AutoUndercut.IsRunning` | `Func<bool>` | 自动压价是否在运行 |
-| `AllaganMarket.AutoUndercut.EnabledRetainerCount` | `Func<int>` | 当前角色名下勾选了"自动压价"的雇员数量，未登录时为 `0` |
+| `AllaganMarket.AutoUndercut.EnabledRetainerCount` | `Func<int>` | 当前角色名下勾选了"自动压价"或"自动上架"（且模板非空）的雇员数量，未登录时为 `0` |
 | `AllaganMarket.AutoUndercut.IsBusy` | `Func<bool>` | 本插件是否有任何自动化（压价、批量上架/撤回、模特补货）在运行 |
 | `AllaganMarket.AutoUndercut.Started` | 事件，无参数 | 一次压价开始 |
 | `AllaganMarket.AutoUndercut.Finished` | 事件，`bool` | 一次压价结束；`true` 表示所有选中雇员都处理完，`false` 表示被取消或出错 |

@@ -49,6 +49,7 @@ public class RetainerSellListOverlayWindow : OverlayWindow
     private uint batchListItemId;
     private bool batchListIsHq;
     private int batchListStackCount = 1;
+    private int batchListQuantityPerStack;
     private bool batchListRefreshPrice = true;
     private string batchListSearchText = string.Empty;
 
@@ -381,6 +382,22 @@ public class RetainerSellListOverlayWindow : OverlayWindow
             ImGui.SameLine();
             ImGui.TextDisabled($"剩余槽位：{freeSlots}");
 
+            ImGui.SetNextItemWidth(120 * ImGui.GetIO().FontGlobalScale);
+            var quantityPerStack = this.batchListQuantityPerStack;
+            if (ImGui.InputInt("单组数量##batch-list-quantity", ref quantityPerStack))
+            {
+                var stackSize = (int)Math.Max(1u, this.itemSheet.GetRowOrDefault(this.batchListItemId)?.StackSize ?? 1);
+                this.batchListQuantityPerStack = Math.Clamp(quantityPerStack, 0, stackSize);
+            }
+
+            if (ImGui.IsItemHovered())
+            {
+                ImGui.SetTooltip("每组上架的数量；0 表示按背包中的整堆上架。\n设置后会优先使用数量刚好足够的堆叠，数量不足的堆叠不会被使用。");
+            }
+
+            ImGui.SameLine();
+            ImGui.TextDisabled(this.batchListQuantityPerStack > 0 ? $"每组 {this.batchListQuantityPerStack} 个" : "整堆");
+
             ImGui.Checkbox("上架前查询一次市场时价##batch-list-refresh", ref this.batchListRefreshPrice);
             if (ImGui.IsItemHovered())
             {
@@ -408,8 +425,36 @@ public class RetainerSellListOverlayWindow : OverlayWindow
                         this.batchListItemId,
                         this.batchListIsHq,
                         this.batchListStackCount,
+                        this.batchListQuantityPerStack,
                         this.batchListRefreshPrice);
                 }
+            }
+
+            ImGui.SameLine();
+
+            var activeRetainer = this.characterMonitorService.ActiveRetainer;
+            var template = activeRetainer == null ? null : this.configuration.GetRetainerSaleTemplate(activeRetainer.CharacterId);
+            var templateRows = template?.Items.Count(row => row.ItemId != 0) ?? 0;
+            using (ImRaii.Disabled(templateRows == 0 || otherAutomationRunning))
+            {
+                if (ImGui.Button("按模板上架##batch-list-template"))
+                {
+                    this.autoListingService.StartTemplate();
+                }
+            }
+
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            {
+                ImGui.SetTooltip(
+                    templateRows == 0
+                        ? "该雇员还没有销售模板，可在雇员列表右侧的“自动上架”列中编辑。"
+                        : $"按该雇员的销售模板补齐上架（模板共 {templateRows} 组，已在售的同物品同数量组会计入）。");
+            }
+
+            ImGui.SameLine();
+            if (ImGui.Button("编辑模板##batch-list-edit-template") && activeRetainer != null)
+            {
+                this.MediatorService.Publish(new OpenRetainerSaleTemplateMessage(activeRetainer.CharacterId));
             }
 
             ImGui.SameLine();

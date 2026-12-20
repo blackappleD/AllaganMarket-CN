@@ -14,11 +14,11 @@ namespace AllaganMarket.Services;
 /// Exposes the automatic undercut to other plugins over Dalamud IPC.
 /// <list type="bullet">
 /// <item><c>AllaganMarket.ApiVersion</c>: <c>Func&lt;int&gt;</c>.</item>
-/// <item><c>AllaganMarket.AutoUndercut.Start</c>: <c>Func&lt;bool&gt;</c>, reprices the retainers whose auto-undercut box is ticked.</item>
+/// <item><c>AllaganMarket.AutoUndercut.Start</c>: <c>Func&lt;bool&gt;</c>, runs the automation flow (reprice, then list sale templates) for the retainers with auto-undercut or auto-listing ticked.</item>
 /// <item><c>AllaganMarket.AutoUndercut.StartForRetainers</c>: <c>Func&lt;ulong[], bool&gt;</c>, reprices exactly the given retainer ids of the active character.</item>
 /// <item><c>AllaganMarket.AutoUndercut.Cancel</c>: <c>Action</c>.</item>
 /// <item><c>AllaganMarket.AutoUndercut.IsRunning</c>: <c>Func&lt;bool&gt;</c>.</item>
-/// <item><c>AllaganMarket.AutoUndercut.EnabledRetainerCount</c>: <c>Func&lt;int&gt;</c>, how many of the active character's retainers have the auto-undercut box ticked.</item>
+/// <item><c>AllaganMarket.AutoUndercut.EnabledRetainerCount</c>: <c>Func&lt;int&gt;</c>, how many of the active character's retainers the automation flow visits.</item>
 /// <item><c>AllaganMarket.AutoUndercut.IsBusy</c>: <c>Func&lt;bool&gt;</c>, true while any automation of this plugin is running.</item>
 /// <item><c>AllaganMarket.AutoUndercut.Started</c>: event, no arguments.</item>
 /// <item><c>AllaganMarket.AutoUndercut.Finished</c>: event, <c>bool</c> = every selected retainer was visited.</item>

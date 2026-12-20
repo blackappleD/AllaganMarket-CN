@@ -54,6 +54,9 @@ public sealed class AutoUndercutService : IHostedService, IDisposable
     private readonly MaximumAutoUndercutPercentageSetting maximumAutoUndercutPercentageSetting;
     private readonly RaisePriceWhenLowestSetting raisePriceWhenLowestSetting;
 
+    // Lazy because AutoListingService depends on this service to block manual runs during automation.
+    private readonly Lazy<AutoListingService> autoListingService;
+
     private CancellationTokenSource? cancellationTokenSource;
     private int marketBoardRetryRequested;
     private long lastProcessedMarketItemId = -1;
@@ -71,7 +74,8 @@ public sealed class AutoUndercutService : IHostedService, IDisposable
         UndercutService undercutService,
         Configuration configuration,
         MaximumAutoUndercutPercentageSetting maximumAutoUndercutPercentageSetting,
-        RaisePriceWhenLowestSetting raisePriceWhenLowestSetting)
+        RaisePriceWhenLowestSetting raisePriceWhenLowestSetting,
+        Lazy<AutoListingService> autoListingService)
     {
         this.framework = framework;
         this.gameGui = gameGui;
@@ -86,6 +90,7 @@ public sealed class AutoUndercutService : IHostedService, IDisposable
         this.configuration = configuration;
         this.maximumAutoUndercutPercentageSetting = maximumAutoUndercutPercentageSetting;
         this.raisePriceWhenLowestSetting = raisePriceWhenLowestSetting;
+        this.autoListingService = autoListingService;
     }
 
     /// <summary>
@@ -136,8 +141,10 @@ public sealed class AutoUndercutService : IHostedService, IDisposable
     }
 
     /// <summary>
-    /// Starts repricing. With <paramref name="retainerIds"/> null the retainers whose auto-undercut box is ticked
-    /// are used; otherwise exactly the given retainers of the active character, regardless of the box.
+    /// Starts the automation flow. With <paramref name="retainerIds"/> null the retainers whose auto-undercut or
+    /// auto-listing box is ticked are used; otherwise exactly the given retainers of the active character are
+    /// repriced regardless of the box. Retainers with auto-listing enabled are then topped up to their sale
+    /// template after repricing.
     /// </summary>
     /// <returns>true when a run was started.</returns>
     public bool Start(IReadOnlyCollection<ulong>? retainerIds)
@@ -154,7 +161,8 @@ public sealed class AutoUndercutService : IHostedService, IDisposable
         }
 
         var retainers = this.characterMonitorService.GetRetainers(activeCharacter.CharacterId)
-            .Where(retainer => retainerIds?.Contains(retainer.CharacterId) ?? this.IsAutoUndercutEnabled(retainer))
+            .Where(retainer => retainerIds?.Contains(retainer.CharacterId) ??
+                               (this.IsAutoUndercutEnabled(retainer) || this.IsAutoListingEnabled(retainer)))
             .OrderBy(retainer => retainer.DisplayOrder)
             .ToList();
         if (retainers.Count == 0)
@@ -162,18 +170,25 @@ public sealed class AutoUndercutService : IHostedService, IDisposable
             return false;
         }
 
+        var plan = retainers
+            .Select(retainer => new RetainerRun(
+                retainer,
+                retainerIds != null || this.IsAutoUndercutEnabled(retainer),
+                this.IsAutoListingEnabled(retainer)))
+            .ToList();
+
         this.cancellationTokenSource?.Cancel();
         this.cancellationTokenSource?.Dispose();
         this.cancellationTokenSource = new CancellationTokenSource();
         this.IsRunning = true;
         this.pluginLog.Information(
-            $"Automatic undercut: selected {retainers.Count} retainer(s): {string.Join(", ", retainers.Select(retainer => $"{retainer.Name} [{retainer.CharacterId}]"))}.");
-        _ = this.RunAsync(retainers, this.cancellationTokenSource.Token);
+            $"Automatic undercut: selected {plan.Count} retainer(s): {string.Join(", ", plan.Select(run => $"{run.Retainer.Name} [{run.Retainer.CharacterId}] (undercut={run.Undercut}, listing={run.Listing})"))}.");
+        _ = this.RunAsync(plan, this.cancellationTokenSource.Token);
         return true;
     }
 
     /// <summary>
-    /// Number of the active character's retainers whose auto-undercut box is ticked.
+    /// Number of the active character's retainers the automation flow visits (auto-undercut or auto-listing ticked).
     /// </summary>
     public int CountAutoUndercutRetainers()
     {
@@ -184,7 +199,7 @@ public sealed class AutoUndercutService : IHostedService, IDisposable
         }
 
         return this.characterMonitorService.GetRetainers(activeCharacter.CharacterId)
-            .Count(retainer => this.IsAutoUndercutEnabled(retainer));
+            .Count(retainer => this.IsAutoUndercutEnabled(retainer) || this.IsAutoListingEnabled(retainer));
     }
 
     public void Cancel()
@@ -201,7 +216,13 @@ public sealed class AutoUndercutService : IHostedService, IDisposable
                current.AutoUndercut;
     }
 
-    private async Task RunAsync(IReadOnlyList<Character> retainers, CancellationToken cancellationToken)
+    private bool IsAutoListingEnabled(Character retainer)
+    {
+        var template = this.configuration.GetRetainerSaleTemplate(retainer.CharacterId);
+        return template is { AutoListing: true } && template.Items.Any(item => item.ItemId != 0);
+    }
+
+    private async Task RunAsync(IReadOnlyList<RetainerRun> plan, CancellationToken cancellationToken)
     {
         var completed = false;
         this.Started?.Invoke();
@@ -214,8 +235,9 @@ public sealed class AutoUndercutService : IHostedService, IDisposable
                 return;
             }
 
-            foreach (var retainer in retainers)
+            foreach (var run in plan)
             {
+                var retainer = run.Retainer;
                 cancellationToken.ThrowIfCancellationRequested();
                 this.pluginLog.Information($"Automatic undercut: opening retainer {retainer.Name}.");
 
@@ -227,7 +249,16 @@ public sealed class AutoUndercutService : IHostedService, IDisposable
                 }
 
                 await Task.Delay(400, cancellationToken);
-                await this.ProcessRetainer(retainer, cancellationToken);
+                if (run.Undercut)
+                {
+                    await this.ProcessRetainer(retainer, cancellationToken);
+                }
+
+                if (run.Listing)
+                {
+                    await this.ListTemplate(retainer, cancellationToken);
+                }
+
                 await this.CloseRetainerWindows(cancellationToken);
                 await Task.Delay(400, cancellationToken);
             }
@@ -463,6 +494,23 @@ public sealed class AutoUndercutService : IHostedService, IDisposable
             await this.WaitForAddon("RetainerSellList", cancellationToken);
             await Task.Delay(250, cancellationToken);
         }
+    }
+
+    private async Task ListTemplate(Character retainer, CancellationToken cancellationToken)
+    {
+        // Undercutting leaves the sell list in front; make sure no dialog
+        // from it is still open before the inventory context menu is used.
+        await this.CloseAddon("RetainerSell", cancellationToken);
+        await this.CloseAddon("ItemSearchResult", cancellationToken);
+        if (!await this.WaitForAddon("RetainerSellList", cancellationToken))
+        {
+            this.pluginLog.Warning($"Automatic listing: the sell list of {retainer.Name} is not open; skipping the template.");
+            return;
+        }
+
+        this.pluginLog.Information($"Automatic listing: listing the sale template of {retainer.Name}.");
+        var listed = await this.autoListingService.Value.ListTemplateForAutomationAsync(retainer, cancellationToken);
+        this.pluginLog.Information($"Automatic listing: listed {listed} group(s) on {retainer.Name}.");
     }
 
     private bool ExceedsMaximumPriceReduction(uint currentPrice, uint recommendedPrice)
@@ -1098,4 +1146,6 @@ public sealed class AutoUndercutService : IHostedService, IDisposable
     {
         return addon != null && addon->IsReady && addon->IsVisible;
     }
+
+    private sealed record RetainerRun(Character Retainer, bool Undercut, bool Listing);
 }

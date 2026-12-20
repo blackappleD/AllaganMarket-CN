@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 
 using AllaganMarket.GameInterop;
+using AllaganMarket.Models;
 using AllaganMarket.Services.Interfaces;
 
 using Dalamud.Plugin.Services;
@@ -13,6 +14,9 @@ using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using FFXIVClientStructs.FFXIV.Component.GUI;
+
+using Lumina.Excel;
+using Lumina.Excel.Sheets;
 
 using Microsoft.Extensions.Hosting;
 
@@ -26,6 +30,22 @@ namespace AllaganMarket.Services;
 public sealed class AutoListingService : IHostedService, IDisposable
 {
     private const int MaxMarketSlots = 20;
+
+    private enum StackListResult
+    {
+        Listed,
+        MarketClosed,
+        NoFreeSlot,
+        NoInventoryStack,
+        ContextMenuFailed,
+        NoSellEntry,
+        SellWindowFailed,
+        NoPrice,
+        PriceFailed,
+        QuantityFailed,
+        QuantityMismatch,
+        ConfirmFailed,
+    }
 
     private static readonly InventoryType[] PlayerInventoryTypes =
     [
@@ -54,8 +74,11 @@ public sealed class AutoListingService : IHostedService, IDisposable
     private readonly AutoUndercutService autoUndercutService;
     private readonly MannequinRestockService mannequinRestockService;
     private readonly IAtkOrderService atkOrderService;
+    private readonly Configuration configuration;
+    private readonly ExcelSheet<Item> itemSheet;
 
     private CancellationTokenSource? cancellationTokenSource;
+    private int templateListingActive;
     private int marketBoardRetryRequested;
     private long lastProcessedMarketItemId = -1;
 
@@ -69,7 +92,9 @@ public sealed class AutoListingService : IHostedService, IDisposable
         UndercutService undercutService,
         AutoUndercutService autoUndercutService,
         MannequinRestockService mannequinRestockService,
-        IAtkOrderService atkOrderService)
+        IAtkOrderService atkOrderService,
+        Configuration configuration,
+        ExcelSheet<Item> itemSheet)
     {
         this.framework = framework;
         this.gameGui = gameGui;
@@ -81,11 +106,15 @@ public sealed class AutoListingService : IHostedService, IDisposable
         this.autoUndercutService = autoUndercutService;
         this.mannequinRestockService = mannequinRestockService;
         this.atkOrderService = atkOrderService;
+        this.configuration = configuration;
+        this.itemSheet = itemSheet;
     }
 
     public bool IsRunning { get; private set; }
 
     public string StatusMessage { get; private set; } = string.Empty;
+
+    private bool IsListingActive => this.IsRunning || Volatile.Read(ref this.templateListingActive) != 0;
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
@@ -108,7 +137,11 @@ public sealed class AutoListingService : IHostedService, IDisposable
         this.cancellationTokenSource?.Dispose();
     }
 
-    public void Start(uint itemId, bool isHq, int stackCount, bool refreshMarketPrice)
+    /// <summary>
+    /// Starts batch listing.
+    /// </summary>
+    /// <param name="quantityPerStack">Units per listing; 0 lists whole inventory stacks.</param>
+    public void Start(uint itemId, bool isHq, int stackCount, int quantityPerStack, bool refreshMarketPrice)
     {
         if (this.IsRunning || !this.CheckNoOtherAutomation())
         {
@@ -123,10 +156,50 @@ public sealed class AutoListingService : IHostedService, IDisposable
         }
 
         stackCount = Math.Clamp(stackCount, 1, MaxMarketSlots);
-        this.BeginRun($"开始批量上架：{stackCount} 组。");
+        quantityPerStack = quantityPerStack <= 0 ? 0 : this.ClampQuantity(itemId, quantityPerStack);
+        this.BeginRun(quantityPerStack > 0 ? $"开始批量上架：{stackCount} 组，每组 {quantityPerStack} 个。" : $"开始批量上架：{stackCount} 组。");
         this.pluginLog.Information(
-            $"Batch listing: item {itemId} ({(isHq ? "HQ" : "NQ")}), {stackCount} stack(s), refreshMarketPrice={refreshMarketPrice}.");
-        _ = this.RunAsync(activeRetainer.WorldId, itemId, isHq, stackCount, refreshMarketPrice, this.cancellationTokenSource!.Token);
+            $"Batch listing: item {itemId} ({(isHq ? "HQ" : "NQ")}), {stackCount} stack(s), quantity={quantityPerStack}, refreshMarketPrice={refreshMarketPrice}.");
+        _ = this.RunAsync(activeRetainer.WorldId, itemId, isHq, stackCount, quantityPerStack, refreshMarketPrice, this.cancellationTokenSource!.Token);
+    }
+
+    /// <summary>
+    /// Lists the active retainer's sale template from the open sell list.
+    /// </summary>
+    public void StartTemplate()
+    {
+        if (this.IsRunning || !this.CheckNoOtherAutomation())
+        {
+            return;
+        }
+
+        var activeRetainer = this.characterMonitorService.ActiveRetainer;
+        if (activeRetainer == null)
+        {
+            this.StatusMessage = "请先打开雇员的出售品列表。";
+            return;
+        }
+
+        this.BeginRun($"开始按模板上架：{activeRetainer.Name}。");
+        _ = this.RunTemplateAsync(activeRetainer, this.cancellationTokenSource!.Token);
+    }
+
+    /// <summary>
+    /// Lists the retainer's sale template while its sell list is open. Used by the automation flow after
+    /// repricing; the caller owns the run, so <see cref="IsRunning"/> is left untouched.
+    /// </summary>
+    /// <returns>The number of groups listed.</returns>
+    public async Task<int> ListTemplateForAutomationAsync(Character retainer, CancellationToken cancellationToken)
+    {
+        Interlocked.Exchange(ref this.templateListingActive, 1);
+        try
+        {
+            return await this.ListTemplateCoreAsync(retainer, cancellationToken);
+        }
+        finally
+        {
+            Interlocked.Exchange(ref this.templateListingActive, 0);
+        }
     }
 
     public void StartRetractAll(bool returnToRetainer, int count)
@@ -206,6 +279,7 @@ public sealed class AutoListingService : IHostedService, IDisposable
         uint itemId,
         bool isHq,
         int stackCount,
+        int quantityPerStack,
         bool refreshMarketPrice,
         CancellationToken cancellationToken)
     {
@@ -217,84 +291,24 @@ public sealed class AutoListingService : IHostedService, IDisposable
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
-                if (!await this.WaitForAddon("RetainerSellList", cancellationToken, 10))
+                var (result, usedPrice) = await this.ListStackAsync(
+                    worldId,
+                    itemId,
+                    isHq,
+                    quantityPerStack,
+                    unitPrice,
+                    refreshMarketPrice,
+                    cancellationToken);
+                if (result != StackListResult.Listed)
                 {
-                    this.StatusMessage = $"出售品列表已关闭，批量上架中止（已上架 {listed}/{stackCount} 组）。";
+                    this.StatusMessage = DescribeStopReason(result, quantityPerStack) + $"（已上架 {listed}/{stackCount} 组）。";
                     return;
                 }
 
-                if (!await this.HasFreeMarketSlot())
-                {
-                    this.StatusMessage = $"批量上架结束：已上架 {listed}/{stackCount} 组，出售槽位已满。";
-                    return;
-                }
-
-                var inventorySlot = await this.FindInventoryStack(itemId, isHq);
-                if (inventorySlot == null)
-                {
-                    this.StatusMessage = $"批量上架结束：已上架 {listed}/{stackCount} 组，背包已无该物品。";
-                    return;
-                }
-
-                if (!await this.OpenInventoryContextMenu(inventorySlot.Value.Type, inventorySlot.Value.Slot) ||
-                    !await this.WaitForAddon("ContextMenu", cancellationToken, 20))
-                {
-                    this.StatusMessage = $"无法打开物品右键菜单（已上架 {listed}/{stackCount} 组）。";
-                    return;
-                }
-
-                if (!await this.SelectPutUpForSale())
-                {
-                    this.StatusMessage = $"右键菜单中没有“出售”选项（已上架 {listed}/{stackCount} 组）。";
-                    return;
-                }
-
-                if (!await this.WaitForAddon("RetainerSell", cancellationToken))
-                {
-                    this.StatusMessage = $"出售窗口未打开（已上架 {listed}/{stackCount} 组）。";
-                    return;
-                }
-
-                if (unitPrice == null)
-                {
-                    if (refreshMarketPrice)
-                    {
-                        this.StatusMessage = "正在查询市场时价……";
-                        unitPrice = await this.QueryRecommendedPrice(worldId, itemId, isHq, cancellationToken);
-                    }
-
-                    unitPrice ??= this.undercutService.GetRecommendedUnitPrice(worldId, itemId, isHq, 1, false)?.Amount;
-                    if (unitPrice == null)
-                    {
-                        await this.CloseAddon("RetainerSell", cancellationToken);
-                        this.StatusMessage = "无法获取推荐价格；请先在市场查询一次该物品的时价。";
-                        return;
-                    }
-                }
-
-                // Setting the price only updates the numeric input; abort if it
-                // fails so the stack is never confirmed at a stale or zero price.
-                if (!await this.SetRetainerSellPrice(unitPrice.Value))
-                {
-                    await this.CloseAddon("RetainerSell", cancellationToken);
-                    this.StatusMessage = $"设置价格失败，批量上架中止（已上架 {listed}/{stackCount} 组）。";
-                    return;
-                }
-
-                // Callback 0 is the confirm button; quantity already defaults
-                // to the full stack when listing from the inventory.
-                if (!await this.ClickRetainerSellCallback(0))
-                {
-                    await this.CloseAddon("RetainerSell", cancellationToken);
-                    this.StatusMessage = $"确认上架失败，批量上架中止（已上架 {listed}/{stackCount} 组）。";
-                    return;
-                }
-
-                await this.WaitUntilAddonGone("RetainerSell", cancellationToken);
-
+                unitPrice = usedPrice;
                 listed++;
-                this.StatusMessage = $"已上架 {listed}/{stackCount} 组，单价 {unitPrice.Value}。";
-                this.pluginLog.Information($"Batch listing: listed stack {listed}/{stackCount} of item {itemId} at {unitPrice.Value}.");
+                this.StatusMessage = $"已上架 {listed}/{stackCount} 组，单价 {unitPrice}。";
+                this.pluginLog.Information($"Batch listing: listed stack {listed}/{stackCount} of item {itemId} at {unitPrice}.");
                 await Task.Delay(400, cancellationToken);
             }
 
@@ -314,6 +328,340 @@ public sealed class AutoListingService : IHostedService, IDisposable
         {
             this.IsRunning = false;
         }
+    }
+
+    private async Task RunTemplateAsync(Character retainer, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await this.ListTemplateCoreAsync(retainer, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            this.StatusMessage = "按模板上架已取消。";
+            this.pluginLog.Information("Template listing cancelled.");
+        }
+        catch (Exception ex)
+        {
+            this.StatusMessage = "按模板上架失败，请查看日志。";
+            this.pluginLog.Error($"Template listing failed: {ex}");
+        }
+        finally
+        {
+            this.IsRunning = false;
+        }
+    }
+
+    /// <summary>
+    /// Tops the open retainer's market up to its sale template. Listings already on the market with the
+    /// same item, quality and quantity count towards the template, so only the missing groups are listed.
+    /// </summary>
+    /// <returns>The number of groups listed.</returns>
+    private async Task<int> ListTemplateCoreAsync(Character retainer, CancellationToken cancellationToken)
+    {
+        var template = this.configuration.GetRetainerSaleTemplate(retainer.CharacterId);
+        var rows = template?.Items
+                           .Where(row => row.ItemId != 0)
+                           .Select(row => (row.ItemId, row.IsHq, Quantity: this.ClampQuantity(row.ItemId, row.Quantity)))
+                           .ToList() ?? [];
+        if (rows.Count == 0)
+        {
+            this.StatusMessage = $"雇员 {retainer.Name} 的销售模板为空，跳过上架。";
+            this.pluginLog.Information($"Template listing: retainer {retainer.Name} has an empty template.");
+            return 0;
+        }
+
+        if (!await this.WaitForAddon("RetainerSellList", cancellationToken, 30))
+        {
+            this.StatusMessage = "出售品列表未打开，无法按模板上架。";
+            return 0;
+        }
+
+        // Give the market container a moment to reflect the repricing that just ran.
+        await Task.Delay(300, cancellationToken);
+        var listedCounts = await this.GetMarketListingCounts();
+        var pending = new List<(uint ItemId, bool IsHq, int Quantity)>();
+        foreach (var row in rows)
+        {
+            var key = (row.ItemId, row.IsHq, row.Quantity);
+            if (listedCounts.TryGetValue(key, out var count) && count > 0)
+            {
+                listedCounts[key] = count - 1;
+                continue;
+            }
+
+            pending.Add(row);
+        }
+
+        if (pending.Count == 0)
+        {
+            this.StatusMessage = $"雇员 {retainer.Name} 的模板商品均已在售，无需上架。";
+            this.pluginLog.Information($"Template listing: retainer {retainer.Name} already matches its template.");
+            return 0;
+        }
+
+        this.pluginLog.Information(
+            $"Template listing: retainer {retainer.Name} needs {pending.Count}/{rows.Count} group(s).");
+
+        var listed = 0;
+        var skipped = 0;
+        var prices = new Dictionary<(uint ItemId, bool IsHq), uint>();
+        var unavailable = new HashSet<(uint ItemId, bool IsHq, int Quantity)>();
+        var noPrice = new HashSet<(uint ItemId, bool IsHq)>();
+        foreach (var group in pending)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var priceKey = (group.ItemId, group.IsHq);
+            if (unavailable.Contains(group) || noPrice.Contains(priceKey))
+            {
+                skipped++;
+                continue;
+            }
+
+            uint? cachedPrice = prices.TryGetValue(priceKey, out var price) ? price : null;
+            this.StatusMessage = $"按模板上架 {retainer.Name}：{listed + skipped + 1}/{pending.Count} 组……";
+            var (result, usedPrice) = await this.ListStackAsync(
+                retainer.WorldId,
+                group.ItemId,
+                group.IsHq,
+                group.Quantity,
+                cachedPrice,
+                true,
+                cancellationToken);
+
+            switch (result)
+            {
+                case StackListResult.Listed:
+                    listed++;
+                    if (usedPrice != null)
+                    {
+                        prices[priceKey] = usedPrice.Value;
+                    }
+
+                    this.pluginLog.Information(
+                        $"Template listing: listed item {group.ItemId} x{group.Quantity} at {usedPrice} on {retainer.Name}.");
+                    await Task.Delay(400, cancellationToken);
+                    break;
+                case StackListResult.NoInventoryStack:
+                    skipped++;
+                    unavailable.Add(group);
+                    this.pluginLog.Information(
+                        $"Template listing: no inventory stack of item {group.ItemId} ({(group.IsHq ? "HQ" : "NQ")}) with at least {group.Quantity}; skipping.");
+                    break;
+                case StackListResult.NoPrice:
+                    skipped++;
+                    noPrice.Add(priceKey);
+                    this.pluginLog.Warning($"Template listing: no price for item {group.ItemId}; skipping.");
+                    break;
+                default:
+                    this.StatusMessage = $"按模板上架 {retainer.Name} 中止：" + DescribeStopReason(result, group.Quantity) +
+                                         $"（已上架 {listed} 组）。";
+                    this.pluginLog.Warning($"Template listing: stopped on {retainer.Name} with {result}.");
+                    return listed;
+            }
+        }
+
+        this.StatusMessage = skipped == 0
+            ? $"按模板上架 {retainer.Name} 完成：上架 {listed} 组。"
+            : $"按模板上架 {retainer.Name} 完成：上架 {listed} 组，{skipped} 组因背包缺货或无价格跳过。";
+        return listed;
+    }
+
+    /// <summary>
+    /// Lists one inventory stack (or part of it) through the context menu and the RetainerSell dialog.
+    /// </summary>
+    /// <param name="quantity">Units per listing; 0 or less lists the whole stack.</param>
+    /// <param name="unitPrice">Price to use; null queries or reads the recommended price.</param>
+    private async Task<(StackListResult Result, uint? UnitPrice)> ListStackAsync(
+        uint worldId,
+        uint itemId,
+        bool isHq,
+        int quantity,
+        uint? unitPrice,
+        bool refreshMarketPrice,
+        CancellationToken cancellationToken)
+    {
+        if (!await this.WaitForAddon("RetainerSellList", cancellationToken, 10))
+        {
+            return (StackListResult.MarketClosed, unitPrice);
+        }
+
+        if (!await this.HasFreeMarketSlot())
+        {
+            return (StackListResult.NoFreeSlot, unitPrice);
+        }
+
+        var inventorySlot = await this.FindInventoryStack(itemId, isHq, quantity);
+        if (inventorySlot == null)
+        {
+            return (StackListResult.NoInventoryStack, unitPrice);
+        }
+
+        if (!await this.OpenInventoryContextMenu(inventorySlot.Value.Type, inventorySlot.Value.Slot) ||
+            !await this.WaitForAddon("ContextMenu", cancellationToken, 20))
+        {
+            return (StackListResult.ContextMenuFailed, unitPrice);
+        }
+
+        if (!await this.SelectPutUpForSale())
+        {
+            return (StackListResult.NoSellEntry, unitPrice);
+        }
+
+        if (!await this.WaitForAddon("RetainerSell", cancellationToken))
+        {
+            return (StackListResult.SellWindowFailed, unitPrice);
+        }
+
+        if (unitPrice == null)
+        {
+            if (refreshMarketPrice)
+            {
+                this.StatusMessage = "正在查询市场时价……";
+                unitPrice = await this.QueryRecommendedPrice(worldId, itemId, isHq, cancellationToken);
+            }
+
+            unitPrice ??= this.undercutService.GetRecommendedUnitPrice(worldId, itemId, isHq, 1, false)?.Amount;
+            if (unitPrice == null)
+            {
+                await this.CloseAddon("RetainerSell", cancellationToken);
+                return (StackListResult.NoPrice, null);
+            }
+        }
+
+        // Setting the price only updates the numeric input; abort if it
+        // fails so the stack is never confirmed at a stale or zero price.
+        if (!await this.SetRetainerSellPrice(unitPrice.Value))
+        {
+            await this.CloseAddon("RetainerSell", cancellationToken);
+            return (StackListResult.PriceFailed, unitPrice);
+        }
+
+        // The quantity defaults to the full stack when listing from the
+        // inventory; only a smaller group needs the input changed.
+        var listQuantity = quantity > 0 && quantity < inventorySlot.Value.Quantity ? quantity : inventorySlot.Value.Quantity;
+        if (listQuantity < inventorySlot.Value.Quantity && !await this.SetRetainerSellQuantity(listQuantity))
+        {
+            await this.CloseAddon("RetainerSell", cancellationToken);
+            return (StackListResult.QuantityFailed, unitPrice);
+        }
+
+        var marketBefore = await this.GetMarketSlotItems();
+
+        // Callback 0 is the confirm button.
+        if (!await this.ClickRetainerSellCallback(0))
+        {
+            await this.CloseAddon("RetainerSell", cancellationToken);
+            return (StackListResult.ConfirmFailed, unitPrice);
+        }
+
+        await this.WaitUntilAddonGone("RetainerSell", cancellationToken);
+
+        // Check the new listing's quantity, so a quantity input the game
+        // ignored cannot silently list whole stacks over and over.
+        for (var wait = 0; wait < 30; wait++)
+        {
+            var marketAfter = await this.GetMarketSlotItems();
+            var newListing = marketAfter.FirstOrDefault(
+                pair => pair.Value.ItemId == itemId && (!marketBefore.TryGetValue(pair.Key, out var before) || before.ItemId == 0));
+            if (newListing.Value.ItemId == itemId)
+            {
+                if (newListing.Value.Quantity != listQuantity)
+                {
+                    this.pluginLog.Warning(
+                        $"Batch listing: item {itemId} was listed with quantity {newListing.Value.Quantity}, expected {listQuantity}.");
+                    return (StackListResult.QuantityMismatch, unitPrice);
+                }
+
+                break;
+            }
+
+            await Task.Delay(100, cancellationToken);
+        }
+
+        return (StackListResult.Listed, unitPrice);
+    }
+
+    private static string DescribeStopReason(StackListResult result, int quantity)
+    {
+        return result switch
+        {
+            StackListResult.MarketClosed => "出售品列表已关闭",
+            StackListResult.NoFreeSlot => "出售槽位已满",
+            StackListResult.NoInventoryStack => quantity > 0 ? $"背包中已无数量不少于 {quantity} 的该物品堆叠" : "背包已无该物品",
+            StackListResult.ContextMenuFailed => "无法打开物品右键菜单",
+            StackListResult.NoSellEntry => "右键菜单中没有“出售”选项",
+            StackListResult.SellWindowFailed => "出售窗口未打开",
+            StackListResult.NoPrice => "无法获取推荐价格；请先在市场查询一次该物品的时价",
+            StackListResult.PriceFailed => "设置价格失败",
+            StackListResult.QuantityFailed => "设置单组数量失败",
+            StackListResult.QuantityMismatch => "上架数量与单组数量不符，已停止以免继续整堆上架",
+            StackListResult.ConfirmFailed => "确认上架失败",
+            _ => "上架中止",
+        };
+    }
+
+    private int ClampQuantity(uint itemId, int quantity)
+    {
+        var stackSize = this.itemSheet.GetRowOrDefault(itemId)?.StackSize ?? 1;
+        return Math.Clamp(quantity, 1, (int)Math.Max(1u, stackSize));
+    }
+
+    /// <summary>
+    /// Counts the market listings per item, quality and quantity.
+    /// </summary>
+    private Task<Dictionary<(uint ItemId, bool IsHq, int Quantity), int>> GetMarketListingCounts()
+    {
+        return this.framework.RunOnFrameworkThread(() =>
+        {
+            var counts = new Dictionary<(uint ItemId, bool IsHq, int Quantity), int>();
+            unsafe
+            {
+                var container = this.inventoryService.GetInventoryContainer(InventoryType.RetainerMarket);
+                if (container == null || !container->IsLoaded)
+                {
+                    return counts;
+                }
+
+                for (var index = 0; index < container->Size; index++)
+                {
+                    var item = &container->Items[index];
+                    if (item->ItemId == 0)
+                    {
+                        continue;
+                    }
+
+                    var key = (item->ItemId, item->Flags.HasFlag(InventoryItem.ItemFlags.HighQuality), (int)item->Quantity);
+                    counts[key] = counts.GetValueOrDefault(key) + 1;
+                }
+            }
+
+            return counts;
+        });
+    }
+
+    private Task<Dictionary<int, (uint ItemId, int Quantity)>> GetMarketSlotItems()
+    {
+        return this.framework.RunOnFrameworkThread(() =>
+        {
+            var items = new Dictionary<int, (uint ItemId, int Quantity)>();
+            unsafe
+            {
+                var container = this.inventoryService.GetInventoryContainer(InventoryType.RetainerMarket);
+                if (container == null || !container->IsLoaded)
+                {
+                    return items;
+                }
+
+                for (var index = 0; index < container->Size; index++)
+                {
+                    var item = &container->Items[index];
+                    items[index] = (item->ItemId, item->ItemId == 0 ? 0 : (int)item->Quantity);
+                }
+            }
+
+            return items;
+        });
     }
 
     private async Task RunRetractAsync(bool returnToRetainer, int count, CancellationToken cancellationToken)
@@ -633,12 +981,17 @@ public sealed class AutoListingService : IHostedService, IDisposable
         });
     }
 
-    private Task<(InventoryType Type, int Slot)?> FindInventoryStack(uint itemId, bool isHq)
+    /// <summary>
+    /// Finds an inventory stack of the item. With a minimum quantity, the smallest stack holding at least that
+    /// many units is used so large stacks are kept whole for as long as possible.
+    /// </summary>
+    private Task<(InventoryType Type, int Slot, int Quantity)?> FindInventoryStack(uint itemId, bool isHq, int minimumQuantity)
     {
-        return this.framework.RunOnFrameworkThread<(InventoryType Type, int Slot)?>(() =>
+        return this.framework.RunOnFrameworkThread<(InventoryType Type, int Slot, int Quantity)?>(() =>
         {
             unsafe
             {
+                (InventoryType Type, int Slot, int Quantity)? best = null;
                 foreach (var inventoryType in PlayerInventoryTypes)
                 {
                     var container = this.inventoryService.GetInventoryContainer(inventoryType);
@@ -650,15 +1003,26 @@ public sealed class AutoListingService : IHostedService, IDisposable
                     for (var index = 0; index < container->Size; index++)
                     {
                         var item = &container->Items[index];
-                        if (item->ItemId == itemId &&
-                            item->Flags.HasFlag(InventoryItem.ItemFlags.HighQuality) == isHq)
+                        if (item->ItemId != itemId ||
+                            item->Flags.HasFlag(InventoryItem.ItemFlags.HighQuality) != isHq)
                         {
-                            return (inventoryType, item->Slot);
+                            continue;
+                        }
+
+                        var quantity = (int)item->Quantity;
+                        if (minimumQuantity <= 0)
+                        {
+                            return (inventoryType, item->Slot, quantity);
+                        }
+
+                        if (quantity >= minimumQuantity && (best == null || quantity < best.Value.Quantity))
+                        {
+                            best = (inventoryType, item->Slot, quantity);
                         }
                     }
                 }
 
-                return null;
+                return best;
             }
         });
     }
@@ -847,7 +1211,7 @@ public sealed class AutoListingService : IHostedService, IDisposable
 
     private void OnMarketOfferingsProcessed(uint worldId, uint itemId)
     {
-        if (this.IsRunning)
+        if (this.IsListingActive)
         {
             Interlocked.Exchange(ref this.lastProcessedMarketItemId, itemId);
         }
@@ -855,7 +1219,7 @@ public sealed class AutoListingService : IHostedService, IDisposable
 
     private void MarketBoardItemRequestReceived(MarketBoardItemRequest request)
     {
-        if (this.IsRunning && request.Status == MarketPriceUpdaterService.RateLimitedStatus)
+        if (this.IsListingActive && request.Status == MarketPriceUpdaterService.RateLimitedStatus)
         {
             Interlocked.Exchange(ref this.marketBoardRetryRequested, 1);
         }
@@ -905,6 +1269,30 @@ public sealed class AutoListingService : IHostedService, IDisposable
                 }
 
                 addon->AskingPrice->SetValue((int)price);
+                return true;
+            }
+        });
+    }
+
+    private Task<bool> SetRetainerSellQuantity(int quantity)
+    {
+        return this.framework.RunOnFrameworkThread(() =>
+        {
+            var pointer = this.gameGui.GetAddonByName("RetainerSell");
+            if (pointer == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            unsafe
+            {
+                var addon = (AddonRetainerSell*)pointer.Address;
+                if (!this.IsReady(&addon->AtkUnitBase) || addon->Quantity == null)
+                {
+                    return false;
+                }
+
+                addon->Quantity->SetValue(quantity);
                 return true;
             }
         });
