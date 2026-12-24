@@ -66,6 +66,30 @@ public sealed class RetainerSaleTemplateWindow : ExtendedWindow
 
     public override void Draw()
     {
+        this.DrawContents();
+    }
+
+    /// <summary>
+    /// Draws the template editor inside another window (the main window's 销售模板 tab), editing the retainer in
+    /// <paramref name="retainerId"/> independently of this window's own selection.
+    /// </summary>
+    public void DrawEditor(ref ulong retainerId)
+    {
+        var ownSelection = this.selectedRetainerId;
+        this.selectedRetainerId = retainerId;
+        try
+        {
+            this.DrawContents();
+            retainerId = this.selectedRetainerId;
+        }
+        finally
+        {
+            this.selectedRetainerId = ownSelection;
+        }
+    }
+
+    private void DrawContents()
+    {
         var retainers = this.GetRetainers();
         if (retainers.Count == 0)
         {

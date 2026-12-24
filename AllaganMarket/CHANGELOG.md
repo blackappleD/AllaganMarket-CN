@@ -8,6 +8,14 @@ Instead the changelog reader and automation surrounding plugin PRs will add the 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.html).
 
+## [1.4.0.2046] - 2026-12-24
+
+### Added
+- The main window has a "销售模板" tab next to "销售汇总" with the full template editor. It follows the character list on the left: selecting a retainer edits its template, selecting a character edits its first retainer's.
+
+### Changed
+- "编辑销售模板" / "编辑雇员销售模板" in the character list's right-click menu now switch to the 销售模板 tab instead of opening the separate window.
+
 ## [1.4.0.2045] - 2026-12-24
 
 ### Added

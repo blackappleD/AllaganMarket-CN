@@ -74,7 +74,12 @@ public class MainWindow : ExtendedWindow
     private readonly GridQuickSearchWidget<SearchResultConfiguration, SearchResult, MessageBase>
         saleSummarySearchWidget;
 
+    private readonly RetainerSaleTemplateWindow retainerSaleTemplateWindow;
+
     private bool filterMenuOpen;
+    private ulong templateRetainerId;
+    private ulong? templateSyncedFilterId;
+    private bool selectTemplateTab;
     private SummaryDateMode summaryDateMode = SummaryDateMode.Range;
 
     public MainWindow(
@@ -105,7 +110,8 @@ public class MainWindow : ExtendedWindow
         SaleSummaryTimeSpanFormField saleSummaryTimeSpanFormField,
         UndercutService undercutService,
         TimeSpanHumanizerCache humanizerCache,
-        ImGuiMenus imGuiMenus)
+        ImGuiMenus imGuiMenus,
+        RetainerSaleTemplateWindow retainerSaleTemplateWindow)
         : base(mediatorService, imGuiService, localization.Get("Window.Main.Title") + "##AllaganMarkets")
     {
         this.localization = localization;
@@ -130,6 +136,7 @@ public class MainWindow : ExtendedWindow
         this.undercutService = undercutService;
         this.humanizerCache = humanizerCache;
         this.imGuiMenus = imGuiMenus;
+        this.retainerSaleTemplateWindow = retainerSaleTemplateWindow;
         this.Configuration = configuration;
         this.TextureProvider = textureProvider;
         this.ConfigWindow = configWindow;
@@ -178,6 +185,7 @@ public class MainWindow : ExtendedWindow
         CurrentlySelling,
         SalesHistory,
         SalesSummary,
+        SaleTemplates,
     }
 
     public Configuration Configuration { get; }
@@ -559,7 +567,7 @@ public class MainWindow : ExtendedWindow
             var rowCount = template?.Items.Count(row => row.ItemId != 0) ?? 0;
             if (ImGui.Selectable(rowCount > 0 ? $"编辑销售模板（{rowCount} 组）" : "编辑销售模板"))
             {
-                this.MediatorService.Publish(new OpenRetainerSaleTemplateMessage(character.CharacterId));
+                this.OpenTemplateTab(character.CharacterId);
             }
 
             var autoListing = template?.AutoListing ?? false;
@@ -589,7 +597,7 @@ public class MainWindow : ExtendedWindow
                                     .FirstOrDefault();
             if (firstRetainer != null && ImGui.Selectable("编辑雇员销售模板"))
             {
-                this.MediatorService.Publish(new OpenRetainerSaleTemplateMessage(firstRetainer.CharacterId));
+                this.OpenTemplateTab(firstRetainer.CharacterId);
             }
 
             if (firstRetainer != null)
@@ -597,6 +605,45 @@ public class MainWindow : ExtendedWindow
                 ImGui.Separator();
             }
         }
+    }
+
+    private void OpenTemplateTab(ulong retainerId)
+    {
+        this.templateRetainerId = retainerId;
+        this.templateSyncedFilterId = this.saleFilter.CharacterId;
+        this.selectTemplateTab = true;
+    }
+
+    /// <summary>
+    /// The 销售模板 tab follows the character list: picking a retainer there edits its template, picking a
+    /// character edits its first retainer's.
+    /// </summary>
+    private void DrawSaleTemplates()
+    {
+        var filterId = this.saleFilter.CharacterId;
+        if (filterId != this.templateSyncedFilterId)
+        {
+            this.templateSyncedFilterId = filterId;
+            if (filterId is { } id && this.CharacterMonitorService.Characters.TryGetValue(id, out var picked))
+            {
+                if (picked.CharacterType == CharacterType.Retainer)
+                {
+                    this.templateRetainerId = id;
+                }
+                else if (picked.CharacterType == CharacterType.Character)
+                {
+                    var firstRetainer = this.CharacterMonitorService.GetOwnedCharacters(id, CharacterType.Retainer)
+                                            .OrderBy(retainer => retainer.DisplayOrder)
+                                            .FirstOrDefault();
+                    if (firstRetainer != null)
+                    {
+                        this.templateRetainerId = firstRetainer.CharacterId;
+                    }
+                }
+            }
+        }
+
+        this.retainerSaleTemplateWindow.DrawEditor(ref this.templateRetainerId);
     }
 
     private void DrawCharacterDeleteConfirmPopup(Character character)
@@ -852,6 +899,18 @@ public class MainWindow : ExtendedWindow
                                 this.SelectedTab = MainWindowTab.SalesSummary;
                                 this.DrawButtonBar();
                                 this.DrawSalesSummary();
+                            }
+                        }
+
+                        var templateTabFlags = this.selectTemplateTab ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None;
+                        this.selectTemplateTab = false;
+                        using (var saleTemplates = ImRaii.TabItem("销售模板", templateTabFlags))
+                        {
+                            if (saleTemplates)
+                            {
+                                ImGuiService.HoverTooltip("按雇员配置销售模板：每行是一组上架，用于“按模板上架”和自动化流程中的自动上架。\n左侧选中雇员即可编辑该雇员的模板。");
+                                this.SelectedTab = MainWindowTab.SaleTemplates;
+                                this.DrawSaleTemplates();
                             }
                         }
                     }
