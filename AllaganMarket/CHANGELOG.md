@@ -8,6 +8,11 @@ Instead the changelog reader and automation surrounding plugin PRs will add the 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.html).
 
+## [1.4.0.2047] - 2026-12-24
+
+### Added
+- 在当前在售、销售历史和销售汇总列表中点击道具名称即可复制道具名。
+
 ## [1.4.0.2046] - 2026-12-24
 
 ### Added

@@ -112,6 +112,40 @@ public class NameColumn(
         return this.formattedNames[saleSummaryItem.SaleSummaryKey];
     }
 
+    public override IEnumerable<MessageBase>? Draw(
+        SearchResultConfiguration config,
+        SearchResult item,
+        int rowIndex,
+        int columnIndex)
+    {
+        ImGui.TableNextColumn();
+        if (((ImGuiTableColumnFlags)ImGui.TableGetColumnFlags()).HasFlag(ImGuiTableColumnFlags.IsEnabled))
+        {
+            var text = this.CurrentValue(item);
+            if (text != null)
+            {
+                ImGui.AlignTextToFramePadding();
+                ImGui.TextUnformatted(text);
+                if (ImGui.IsItemHovered())
+                {
+                    ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+                    ImGui.SetTooltip("点击复制道具名");
+                }
+
+                if (ImGui.IsItemClicked(ImGuiMouseButton.Left))
+                {
+                    ImGui.SetClipboardText(text);
+                }
+            }
+            else
+            {
+                ImGui.TextUnformatted(this.EmptyText);
+            }
+        }
+
+        return null;
+    }
+
     public override string? CurrentValue(SearchResult item)
     {
         if (item.SaleItem != null)
