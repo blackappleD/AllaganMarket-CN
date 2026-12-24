@@ -8,6 +8,11 @@ Instead the changelog reader and automation surrounding plugin PRs will add the 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.html).
 
+## [1.4.0.2048] - 2026-12-24
+
+### Changed
+- 移除点击复制道具名时显示的悬浮提示。
+
 ## [1.4.0.2047] - 2026-12-24
 
 ### Added

@@ -129,7 +129,6 @@ public class NameColumn(
                 if (ImGui.IsItemHovered())
                 {
                     ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
-                    ImGui.SetTooltip("点击复制道具名");
                 }
 
                 if (ImGui.IsItemClicked(ImGuiMouseButton.Left))
