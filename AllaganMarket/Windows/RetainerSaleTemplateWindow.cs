@@ -236,6 +236,17 @@ public sealed class RetainerSaleTemplateWindow : ExtendedWindow
 
     private List<Character> GetRetainers()
     {
+        // A retainer picked elsewhere (e.g. the main window's character list) can belong to a character other than
+        // the logged in one; list that character's retainers so the pick is kept.
+        if (this.characterMonitorService.Characters.TryGetValue(this.selectedRetainerId, out var selected) &&
+            selected.CharacterType == CharacterType.Retainer &&
+            selected.OwnerId is { } ownerId)
+        {
+            return this.characterMonitorService.GetRetainers(ownerId)
+                       .OrderBy(retainer => retainer.DisplayOrder)
+                       .ToList();
+        }
+
         var activeCharacter = this.characterMonitorService.ActiveCharacter;
         if (this.characterMonitorService.IsLoggedIn && activeCharacter != null)
         {

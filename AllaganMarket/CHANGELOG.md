@@ -8,6 +8,14 @@ Instead the changelog reader and automation surrounding plugin PRs will add the 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.html).
 
+## [1.4.0.2045] - 2026-12-24
+
+### Added
+- The main window's character list can configure sale templates: right-clicking a retainer offers "编辑销售模板" (with its group count) and the "自动化流程中自动上架" checkbox; right-clicking a character offers "编辑雇员销售模板", opening the window on its first retainer.
+
+### Fixed
+- The sale template window kept jumping back to the logged in character's first retainer when opened for another character's retainer; it now lists the retainers of the picked retainer's owner.
+
 ## [1.4.0.2044] - 2026-12-24
 
 ### Added

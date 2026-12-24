@@ -538,12 +538,65 @@ public class MainWindow : ExtendedWindow
 
         ImGui.Text(character.Name);
         ImGui.Separator();
+        this.DrawSaleTemplateMenuItems(character);
         if (ImGui.Selectable(this.localization.Get("Main.DeleteCharacter")))
         {
             return this.localization.Get("Main.DeleteCharacterConfirm") + "##dc_" + character.CharacterId;
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// Sale template entries of the character list's right-click menu: a retainer gets its own template, a
+    /// character opens the template window on its first retainer.
+    /// </summary>
+    private void DrawSaleTemplateMenuItems(Character character)
+    {
+        if (character.CharacterType == CharacterType.Retainer)
+        {
+            var template = this.Configuration.GetRetainerSaleTemplate(character.CharacterId);
+            var rowCount = template?.Items.Count(row => row.ItemId != 0) ?? 0;
+            if (ImGui.Selectable(rowCount > 0 ? $"编辑销售模板（{rowCount} 组）" : "编辑销售模板"))
+            {
+                this.MediatorService.Publish(new OpenRetainerSaleTemplateMessage(character.CharacterId));
+            }
+
+            var autoListing = template?.AutoListing ?? false;
+            if (ImGui.Checkbox("自动化流程中自动上架", ref autoListing))
+            {
+                template ??= this.Configuration.GetOrCreateRetainerSaleTemplate(character.CharacterId);
+                template.AutoListing = autoListing;
+                this.Configuration.IsDirty = true;
+            }
+
+            if (ImGui.IsItemHovered())
+            {
+                ImGui.SetTooltip(
+                    rowCount == 0
+                        ? "该雇员的模板还是空的，勾选后也不会上架；请先编辑模板。"
+                        : "勾选后，执行自动化流程时会在该雇员压价完成后按模板补齐上架。");
+            }
+
+            ImGui.Separator();
+            return;
+        }
+
+        if (character.CharacterType == CharacterType.Character)
+        {
+            var firstRetainer = this.CharacterMonitorService.GetOwnedCharacters(character.CharacterId, CharacterType.Retainer)
+                                    .OrderBy(retainer => retainer.DisplayOrder)
+                                    .FirstOrDefault();
+            if (firstRetainer != null && ImGui.Selectable("编辑雇员销售模板"))
+            {
+                this.MediatorService.Publish(new OpenRetainerSaleTemplateMessage(firstRetainer.CharacterId));
+            }
+
+            if (firstRetainer != null)
+            {
+                ImGui.Separator();
+            }
+        }
     }
 
     private void DrawCharacterDeleteConfirmPopup(Character character)
