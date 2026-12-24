@@ -50,6 +50,11 @@ public class InventoryService(
         return this.loadedInventories.Contains(inventoryType);
     }
 
+    public bool HasSeenRetainerInventory(ulong retainerId, uint inventoryType)
+    {
+        return retainerId != 0 && this.currentRetainer == retainerId && this.loadedInventories.Contains(inventoryType);
+    }
+
     public unsafe short? GetNextFreeSlot(InventoryType inventoryType)
     {
         var container = InventoryManager.Instance()->GetInventoryContainer(inventoryType);

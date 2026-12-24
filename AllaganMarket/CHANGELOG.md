@@ -8,6 +8,13 @@ Instead the changelog reader and automation surrounding plugin PRs will add the 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.html).
 
+## [1.4.0.2044] - 2026-12-24
+
+### Added
+- Listing can take stock from retainer bags. When the player's bags have no stack of a template item (or of the batch-listing item), a stack is taken out of the open retainer's own bag into a free player bag slot and listed from there. The batch-listing dropdown also shows the open retainer's bag items ("[雇员背包 N]").
+- Cross-retainer fetching in the automation flow: after all retainers are visited, template groups that still had no stock are looked up in the other retainers' bags. Each retainer holding them is summoned, the stacks are moved into the player's bags, and every retainer still short of its template (and with free market slots) is reopened to list them. Leftovers of a fetched stack are counted towards later groups of the same item, and no more stacks are fetched than the player's bags have free slots for.
+- Retainer bag contents are remembered (saved in the configuration) whenever a retainer is opened, since a retainer's bag can only be read while it is summoned. A retainer has to be opened once before its bag is known; the live bag is always re-read before anything is moved.
+
 ## [1.4.0.2043] - 2026-12-21
 
 ### Fixed

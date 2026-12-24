@@ -235,6 +235,7 @@ public sealed class AutoUndercutService : IHostedService, IDisposable
                 return;
             }
 
+            var missing = new List<(Character Recipient, List<(uint ItemId, bool IsHq, int Quantity)> Groups)>();
             foreach (var run in plan)
             {
                 var retainer = run.Retainer;
@@ -256,11 +257,20 @@ public sealed class AutoUndercutService : IHostedService, IDisposable
 
                 if (run.Listing)
                 {
-                    await this.ListTemplate(retainer, cancellationToken);
+                    var result = await this.ListTemplate(retainer, cancellationToken);
+                    if (result.Missing.Count > 0)
+                    {
+                        missing.Add((retainer, result.Missing.ToList()));
+                    }
                 }
 
                 await this.CloseRetainerWindows(cancellationToken);
                 await Task.Delay(400, cancellationToken);
+            }
+
+            if (missing.Count > 0)
+            {
+                await this.TransferAndListMissing(missing, cancellationToken);
             }
 
             completed = true;
@@ -419,6 +429,35 @@ public sealed class AutoUndercutService : IHostedService, IDisposable
         return false;
     }
 
+    /// <summary>
+    /// Summons the retainer and stops at its menu; enough to move items in and out of its bag.
+    /// </summary>
+    private async Task<bool> OpenRetainerMenu(Character retainer, CancellationToken cancellationToken)
+    {
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!await this.WaitForAddon("RetainerList", cancellationToken))
+            {
+                await Task.Delay(250, cancellationToken);
+                continue;
+            }
+
+            if (await this.SelectRetainer(retainer.CharacterId, retainer.DisplayOrder, cancellationToken) &&
+                await this.WaitForSelectString(cancellationToken))
+            {
+                return true;
+            }
+
+            this.pluginLog.Warning(
+                $"Automatic listing: retainer {retainer.Name} did not finish opening (attempt {attempt + 1}/3).");
+            await this.CloseRetainerWindows(cancellationToken);
+            await Task.Delay(350, cancellationToken);
+        }
+
+        return false;
+    }
+
     private async Task ProcessRetainer(Character retainer, CancellationToken cancellationToken)
     {
         List<SaleItem>? saleItems = null;
@@ -496,7 +535,7 @@ public sealed class AutoUndercutService : IHostedService, IDisposable
         }
     }
 
-    private async Task ListTemplate(Character retainer, CancellationToken cancellationToken)
+    private async Task<TemplateListingResult> ListTemplate(Character retainer, CancellationToken cancellationToken)
     {
         // Undercutting leaves the sell list in front; make sure no dialog
         // from it is still open before the inventory context menu is used.
@@ -505,12 +544,88 @@ public sealed class AutoUndercutService : IHostedService, IDisposable
         if (!await this.WaitForAddon("RetainerSellList", cancellationToken))
         {
             this.pluginLog.Warning($"Automatic listing: the sell list of {retainer.Name} is not open; skipping the template.");
-            return;
+            return TemplateListingResult.Empty;
         }
 
         this.pluginLog.Information($"Automatic listing: listing the sale template of {retainer.Name}.");
-        var listed = await this.autoListingService.Value.ListTemplateForAutomationAsync(retainer, cancellationToken);
-        this.pluginLog.Information($"Automatic listing: listed {listed} group(s) on {retainer.Name}.");
+        var result = await this.autoListingService.Value.ListTemplateForAutomationAsync(retainer, cancellationToken);
+        this.pluginLog.Information(
+            $"Automatic listing: listed {result.Listed} group(s) on {retainer.Name}; {result.Missing.Count} group(s) had no stock in the player's or its own bag.");
+        return result;
+    }
+
+    /// <summary>
+    /// Fills template groups that had no stock when their retainer was visited from other retainers' bags: every
+    /// retainer recorded as holding the item is opened and the stacks are moved into the player's bags, then each
+    /// retainer still short of its template is reopened and lists them.
+    /// </summary>
+    private async Task TransferAndListMissing(
+        List<(Character Recipient, List<(uint ItemId, bool IsHq, int Quantity)> Groups)> missing,
+        CancellationToken cancellationToken)
+    {
+        var activeCharacter = this.characterMonitorService.ActiveCharacter;
+        if (activeCharacter == null)
+        {
+            return;
+        }
+
+        var retainers = this.characterMonitorService.GetRetainers(activeCharacter.CharacterId)
+            .OrderBy(retainer => retainer.DisplayOrder)
+            .ToList();
+        var transferPlan = await this.autoListingService.Value.PlanTransfersAsync(missing, retainers);
+        if (transferPlan.Recipients.Count == 0)
+        {
+            this.pluginLog.Information(
+                "Automatic listing: no other retainer is known to hold the missing template items (a retainer's bag is only known after it has been opened once).");
+            return;
+        }
+
+        var moved = 0;
+        foreach (var transfer in transferPlan.Transfers)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            this.pluginLog.Information(
+                $"Automatic listing: opening {transfer.Donor.Name} to take out {transfer.Stacks.Count} stack(s) for other retainers.");
+            if (!await this.OpenRetainerMenu(transfer.Donor, cancellationToken))
+            {
+                this.pluginLog.Error($"Automatic listing: unable to open retainer {transfer.Donor.Name}.");
+                await this.CloseRetainerWindows(cancellationToken);
+                continue;
+            }
+
+            await Task.Delay(400, cancellationToken);
+            moved += await this.autoListingService.Value.WithdrawForTransferAsync(transfer, cancellationToken);
+            await this.CloseRetainerWindows(cancellationToken);
+            await Task.Delay(400, cancellationToken);
+        }
+
+        if (moved == 0 && transferPlan.Transfers.Count > 0)
+        {
+            this.pluginLog.Warning("Automatic listing: nothing could be taken out of the other retainers' bags.");
+            return;
+        }
+
+        foreach (var (recipient, _) in missing)
+        {
+            if (!transferPlan.Recipients.Contains(recipient.CharacterId))
+            {
+                continue;
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            this.pluginLog.Information($"Automatic listing: reopening {recipient.Name} to list the fetched items.");
+            if (!await this.OpenRetainer(recipient, cancellationToken))
+            {
+                this.pluginLog.Error($"Automatic listing: unable to reopen retainer {recipient.Name}.");
+                await this.CloseRetainerWindows(cancellationToken);
+                continue;
+            }
+
+            await Task.Delay(400, cancellationToken);
+            await this.ListTemplate(recipient, cancellationToken);
+            await this.CloseRetainerWindows(cancellationToken);
+            await Task.Delay(400, cancellationToken);
+        }
     }
 
     private bool ExceedsMaximumPriceReduction(uint currentPrice, uint recommendedPrice)

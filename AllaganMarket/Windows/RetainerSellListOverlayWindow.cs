@@ -316,7 +316,7 @@ public class RetainerSellListOverlayWindow : OverlayWindow
 
         if (candidates.Count == 0)
         {
-            ImGui.TextDisabled("背包和出售列表中都没有可上架的物品。");
+            ImGui.TextDisabled("背包、雇员背包和出售列表中都没有可上架的物品。");
         }
         else
         {
@@ -547,6 +547,43 @@ public class RetainerSellListOverlayWindow : OverlayWindow
             }
         }
 
+        // The open retainer's own bag is a source too; its stacks are taken out
+        // into the player's bags when they are listed.
+        var retainerStacks = new Dictionary<(uint ItemId, bool IsHq), long>();
+        var retainerId = this.characterMonitorService.ActiveRetainerId;
+        if (RetainerInventoryCacheService.RetainerPageTypes.All(
+                page => this.inventoryService.HasSeenRetainerInventory(retainerId, (uint)page)))
+        {
+            foreach (var inventoryType in RetainerInventoryCacheService.RetainerPageTypes)
+            {
+                var container = this.inventoryService.GetInventoryContainer(inventoryType);
+                if (container == null || !container->IsLoaded)
+                {
+                    continue;
+                }
+
+                for (var index = 0; index < container->Size; index++)
+                {
+                    var item = container->Items[index];
+                    if (item.ItemId == 0)
+                    {
+                        continue;
+                    }
+
+                    var row = this.itemSheet.GetRowOrDefault(item.ItemId);
+                    if (row == null || row.Value.ItemSearchCategory.RowId == 0)
+                    {
+                        continue;
+                    }
+
+                    var key = (item.ItemId, item.Flags.HasFlag(InventoryItem.ItemFlags.HighQuality));
+                    var current = stacks.TryGetValue(key, out var existing) ? existing : (StackCount: 0, Quantity: 0L);
+                    stacks[key] = (current.StackCount + 1, current.Quantity);
+                    retainerStacks[key] = retainerStacks.GetValueOrDefault(key) + item.Quantity;
+                }
+            }
+        }
+
         // Listed items are offered too, so a fully listed item can still be
         // picked for retraction.
         var listedStacks = new Dictionary<(uint ItemId, bool IsHq), int>();
@@ -572,8 +609,10 @@ public class RetainerSellListOverlayWindow : OverlayWindow
             {
                 var name = this.itemSheet.GetRowOrDefault(pair.Key.ItemId)?.Name.ExtractText() ?? this.localization.Get("Overlay.UnknownItem");
                 var listedCount = listedStacks.GetValueOrDefault(pair.Key);
+                var retainerQuantity = retainerStacks.GetValueOrDefault(pair.Key);
                 var label = $"{name}{(pair.Key.IsHq ? " (HQ)" : string.Empty)}" +
                             (pair.Value.Quantity > 0 ? $" ({pair.Value.Quantity})" : string.Empty) +
+                            (retainerQuantity > 0 ? $" [雇员背包 {retainerQuantity}]" : string.Empty) +
                             (listedCount > 0 ? $" [在售 {listedCount} 组]" : string.Empty);
                 return (pair.Key.ItemId, pair.Key.IsHq, pair.Value.StackCount, ListedCount: listedCount, Label: label);
             })

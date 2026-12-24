@@ -69,4 +69,9 @@ public class MockInventoryService : IInventoryService
     {
         return false;
     }
+
+    public bool HasSeenRetainerInventory(ulong retainerId, uint inventoryType)
+    {
+        return false;
+    }
 }

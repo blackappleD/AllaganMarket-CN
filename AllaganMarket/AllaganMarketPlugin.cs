@@ -86,6 +86,7 @@ public class AllaganMarketPlugin : HostedPlugin
         typeof(RetainerService),
         typeof(AutoUndercutService),
         typeof(AutoListingService),
+        typeof(RetainerInventoryCacheService),
         typeof(MannequinRestockService),
         typeof(IpcService),
     };

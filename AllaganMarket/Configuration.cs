@@ -32,6 +32,7 @@ public class Configuration : IPluginConfiguration, IConfigurable<int?>, IConfigu
     private Dictionary<ulong, uint> gil = [];
     private Dictionary<ulong, MannequinConfiguration> mannequinConfigurations = [];
     private Dictionary<ulong, RetainerSaleTemplate> retainerSaleTemplates = [];
+    private Dictionary<ulong, RetainerInventorySnapshot> retainerInventories = [];
     private Dictionary<string, int> integerSettings = [];
     private Dictionary<string, bool> booleanSettings = [];
     private Dictionary<string, Enum> enumSettings = [];
@@ -94,6 +95,15 @@ public class Configuration : IPluginConfiguration, IConfigurable<int?>, IConfigu
     {
         get => this.retainerSaleTemplates;
         set => this.retainerSaleTemplates = value ?? [];
+    }
+
+    /// <summary>
+    /// Gets or sets the last seen bag contents per retainer id.
+    /// </summary>
+    public Dictionary<ulong, RetainerInventorySnapshot> RetainerInventories
+    {
+        get => this.retainerInventories;
+        set => this.retainerInventories = value ?? [];
     }
 
     public Dictionary<string, int> IntegerSettings

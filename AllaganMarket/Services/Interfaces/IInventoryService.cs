@@ -30,4 +30,10 @@ public unsafe interface IInventoryService : IHostedService
     short? GetNextFreeSlot(InventoryType inventoryType);
 
     bool HasSeenInventory(uint inventoryType);
+
+    /// <summary>
+    /// Whether the container info of the inventory has arrived for the given retainer, i.e. its contents belong to
+    /// that retainer and not to the previously summoned one.
+    /// </summary>
+    bool HasSeenRetainerInventory(ulong retainerId, uint inventoryType);
 }

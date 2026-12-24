@@ -108,7 +108,7 @@ public sealed class RetainerSaleTemplateWindow : ExtendedWindow
 
         if (ImGui.IsItemHovered())
         {
-            ImGui.SetTooltip("勾选后，执行自动化流程（雇员列表上的执行按钮或 IPC）时，会在该雇员压价完成后按本模板补齐上架。\n商品需在玩家背包中；已在售的同物品、同品质、同数量的组会计入模板，只上架缺少的组。");
+            ImGui.SetTooltip("勾选后，执行自动化流程（雇员列表上的执行按钮或 IPC）时，会在该雇员压价完成后按本模板补齐上架。\n已在售的同物品、同品质、同数量的组会计入模板，只上架缺少的组。\n货源依次为：玩家背包 → 该雇员自己的背包 → 其他雇员的背包（会先打开那个雇员把物品取到玩家背包，再回到本雇员上架；\n只认得打开过一次的雇员背包，且需要玩家背包有空位）。");
         }
 
         ImGui.Separator();
